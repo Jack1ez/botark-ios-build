@@ -1,0 +1,31 @@
+name: Build BotArk iOS IPA (unsigned)
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/build-ios.yml"]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Clone upstream botark
+        run: git clone --depth 1 https://github.com/qybaihe/botark.git upstream
+      - name: Build unsigned app
+        run: |
+          cd upstream/ios/BotArk
+          xcodebuild -project BotArk.xcodeproj -target BotArk -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" OBJROOT="$PWD/build/obj" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package IPA
+        run: |
+          APP=$(find upstream/ios/BotArk/build -name "BotArk.app" -maxdepth 4 | head -1)
+          test -n "$APP" || { echo "BotArk.app not found"; find upstream/ios/BotArk/build -maxdepth 4; exit 1; }
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -r BotArk-unsigned.ipa Payload
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BotArk-unsigned-ipa
+          path: BotArk-unsigned.ipa

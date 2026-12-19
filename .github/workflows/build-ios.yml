@@ -3,10 +3,19 @@ on:
   workflow_dispatch:
   push:
     paths: [".github/workflows/build-ios.yml"]
+  schedule:
+    - cron: "0 2 * * *"
 jobs:
   build:
     runs-on: macos-15
     steps:
+      - name: Check upstream updated in last 24h
+        if: github.event_name == 'schedule'
+        run: |
+          LAST=$(curl -s https://api.github.com/repos/qybaihe/botark/commits/main | grep '"date"' | head -1 | cut -d'"' -f4)
+          AGE=$(( $(date +%s) - $(date -d "$LAST" +%s) ))
+          echo "upstream last commit $LAST, age ${AGE}s"
+          if [ $AGE -gt 86400 ]; then echo "No upstream update, skip build"; exit 1; fi
       - name: Clone upstream botark
         run: git clone --depth 1 https://github.com/qybaihe/botark.git upstream
       - name: Build unsigned app

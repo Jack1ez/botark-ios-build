@@ -9,16 +9,28 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - name: Check upstream updated in last 24h
-        if: github.event_name == 'schedule'
+      - name: Check upstream update
+        id: check
         run: |
-          LAST=$(curl -s https://api.github.com/repos/qybaihe/botark/commits/main | grep '"date"' | head -1 | cut -d'"' -f4)
-          AGE=$(( $(date +%s) - $(date -d "$LAST" +%s) ))
-          echo "upstream last commit $LAST, age ${AGE}s"
-          if [ $AGE -gt 86400 ]; then echo "No upstream update, skip build"; exit 1; fi
+          DATA=$(curl -sf https://api.github.com/repos/qybaihe/botark/commits/main)
+          SHA=$(echo "$DATA" | jq -r '.sha[0:7]')
+          LAST=$(echo "$DATA" | jq -r '.commit.committer.date')
+          EPOCH=$(echo "$DATA" | jq -r '.commit.committer.date | fromdateiso8601')
+          AGE=$(( $(date +%s) - EPOCH ))
+          echo "upstream $SHA committed $LAST, age ${AGE}s"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ $AGE -gt 86400 ]; then
+            echo "No upstream update in 24h, skipping build (not a failure)."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Clone upstream botark
+        if: steps.check.outputs.should_build == 'true'
         run: git clone --depth 1 https://github.com/qybaihe/botark.git upstream
       - name: Build unsigned app
+        if: steps.check.outputs.should_build == 'true'
         run: |
           cd upstream/ios/BotArk
           xcodebuild -project BotArk.xcodeproj -target BotArk -configuration Release \
@@ -27,6 +39,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
       - name: Package IPA
+        if: steps.check.outputs.should_build == 'true'
         run: |
           APP=$(find upstream/ios/BotArk/build -name "BotArk.app" -maxdepth 4 | head -1)
           test -n "$APP" || { echo "BotArk.app not found"; find upstream/ios/BotArk/build -maxdepth 4; exit 1; }
@@ -34,7 +47,9 @@ jobs:
           cp -R "$APP" Payload/
           zip -r BotArk-unsigned.ipa Payload
       - name: Upload IPA
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: BotArk-unsigned-ipa
+          name: BotArk-unsigned-${{ steps.check.outputs.date }}-${{ steps.check.outputs.sha }}
           path: BotArk-unsigned.ipa
+          retention-days: 90

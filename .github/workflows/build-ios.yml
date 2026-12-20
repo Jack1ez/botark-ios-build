@@ -2,13 +2,14 @@ name: Build BotArk iOS IPA (unsigned)
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/build-ios.yml"]
+    paths: [".github/workflows/build-ios.yml", "icon-1024.png"]
   schedule:
     - cron: "0 2 * * *"
 jobs:
   build:
     runs-on: macos-15
     steps:
+      - uses: actions/checkout@v4
       - name: Check upstream update
         id: check
         run: |
@@ -29,6 +30,28 @@ jobs:
       - name: Clone upstream botark
         if: steps.check.outputs.should_build == 'true'
         run: git clone --depth 1 https://github.com/qybaihe/botark.git upstream
+      - name: Replace app icon
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          ICON="$PWD/icon-1024.png"
+          test -f "$ICON" || { echo "icon-1024.png missing in repo root"; exit 1; }
+          SET=$(find upstream/ios -name "*.appiconset" -type d | head -1)
+          echo "appiconset: $SET"
+          test -n "$SET" || { echo "no appiconset found"; find upstream/ios -name "*.xcassets"; exit 1; }
+          COUNT=0
+          for f in "$SET"/*.png; do
+            [ -e "$f" ] || continue
+            W=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
+            cp "$ICON" /tmp/icon-resized.png
+            sips -z "$W" "$W" /tmp/icon-resized.png --out "$f" >/dev/null
+            echo "replaced $f (${W}x${W})"
+            COUNT=$((COUNT+1))
+          done
+          if [ "$COUNT" = "0" ]; then
+            cp "$ICON" "$SET/AppIcon.png"
+            printf '{"images":[{"idiom":"universal","platform":"ios","size":"1024x1024","filename":"AppIcon.png"}],"info":{"author":"xcode","version":1}}' > "$SET/Contents.json"
+            echo "created single-size AppIcon.png"
+          fi
       - name: Build unsigned app
         if: steps.check.outputs.should_build == 'true'
         run: |

@@ -10,15 +10,15 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Clone upstream botark
+        run: git clone --depth 1 https://github.com/qybaihe/botark.git upstream
       - name: Check upstream update
         id: check
         run: |
-          DATA=$(curl -sf https://api.github.com/repos/qybaihe/botark/commits/main)
-          SHA=$(echo "$DATA" | jq -r '.sha[0:7]')
-          LAST=$(echo "$DATA" | jq -r '.commit.committer.date')
-          EPOCH=$(echo "$DATA" | jq -r '.commit.committer.date | fromdateiso8601')
+          SHA=$(git -C upstream rev-parse --short=7 HEAD)
+          EPOCH=$(git -C upstream log -1 --format=%ct)
           AGE=$(( $(date +%s) - EPOCH ))
-          echo "upstream $SHA committed $LAST, age ${AGE}s"
+          echo "upstream $SHA age ${AGE}s"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" = "schedule" ] && [ $AGE -gt 86400 ]; then
@@ -27,14 +27,11 @@ jobs:
           else
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Clone upstream botark
-        if: steps.check.outputs.should_build == 'true'
-        run: git clone --depth 1 https://github.com/qybaihe/botark.git upstream
       - name: Replace app icon
         if: steps.check.outputs.should_build == 'true'
         run: |
           ICON="$PWD/icon-1024.png"
-          test -f "$ICON" || { echo "icon-1024.png missing in repo root"; exit 1; }
+          if [ ! -f "$ICON" ]; then echo "icon-1024.png missing, keeping upstream icon"; exit 0; fi
           SET=$(find upstream/ios -name "*.appiconset" -type d | head -1)
           echo "appiconset: $SET"
           test -n "$SET" || { echo "no appiconset found"; find upstream/ios -name "*.xcassets"; exit 1; }
